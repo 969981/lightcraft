@@ -111,3 +111,35 @@ fn bottom_bar_clear_button_returns_to_copy() {
     assert!(h.app.session.clipboard.is_none());
     assert!(!h.app.widgets.iter().any(|(id, _)| id == "icon:clearCopied"), "the clear button leaves with the copied settings");
 }
+
+/// The clear button never costs the Paste button its place: at the narrowest width where Paste
+/// still shows while settings are copied, the × is the part left out (#4709 review).
+#[test]
+fn a_narrow_bottom_bar_drops_the_clear_button_before_paste() {
+    let services = crate::Services { png: None, ..Default::default() };
+    let mut app = LightcraftApp::new(lightcraft_engine::Session::with_demo(), services);
+    app.ui.view = crate::state::ViewMode::Detail;
+    let mut h = Headless::new(app, [1600.0, 900.0], 1.0);
+    exec(&mut h, "develop.copy", json!({}));
+    h.settle(SETTLE);
+    let shown = |h: &Headless, id: &str| h.app.widgets.iter().any(|(w, _)| w == id);
+    assert!(shown(&h, "icon:clearCopied"), "a wide bar has room for the clear button");
+    // narrow in steps smaller than the clear button, down to where Paste goes too
+    let mut narrowest = None;
+    for width in (600..=1600).rev().step_by(4) {
+        h.size = egui::vec2(width as f32, 900.0);
+        h.step();
+        h.step();
+        if !shown(&h, "button:copySettings") {
+            break;
+        }
+        assert!(!shown(&h, "icon:clearCopied") || shown(&h, "icon:copyGear"), "the gear stays beside the clear button at {width}");
+        narrowest = Some(width);
+    }
+    let narrowest = narrowest.expect("Paste shows at some width");
+    h.size = egui::vec2(narrowest as f32, 900.0);
+    h.step();
+    h.step();
+    assert!(shown(&h, "button:copySettings"), "Paste still shows at {narrowest}");
+    assert!(!shown(&h, "icon:clearCopied"), "the clear button gave way first at {narrowest}");
+}
