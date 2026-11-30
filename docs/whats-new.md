@@ -1,5 +1,13 @@
 # What's new in LightCraft
 
+## 2026-12-01
+
+### Importing a LUT profile again keeps the one there is
+- Importing a `.cube` profile that was already imported added it a second time, with a second copy in the library's
+  Profiles folder and a second entry of the same name in the profile browser. The same LUT (same title, group and
+  table) now returns the profile already there, as camera profiles do; a changed table under the same title is still
+  imported as a new profile (#4901).
+
 ## 2026-10-31
 
 ### Filter for unrated photos
