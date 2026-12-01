@@ -4225,6 +4225,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-segmentation",
  "web-time",
+ "winapi-util",
 ]
 
 [[package]]
