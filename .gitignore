@@ -17,6 +17,7 @@ plan/
 
 # Python tools import their public operator family.
 __pycache__/
+clean-room/orf/corpus/*
 
 # Checked out inside the workspace by the shared nightly workflows (craft-common-actions).
 /.nightly-tools
