@@ -1,5 +1,12 @@
 # What's new in LightCraft
 
+## 2026-12-01
+
+### A key for Constrain Crop
+- Constrain Crop in the Geometry panel can now be given a keyboard shortcut in Settings › Shortcuts. The key turns it on
+  or off for the photo you are editing and says which, even with the Geometry panel closed. Scripts can run it as
+  `geometry.constrainCrop` (issue #4874).
+
 ## 2026-10-31
 
 ### Filter for unrated photos
