@@ -195,6 +195,20 @@ impl LensDb {
         self.best_lens(lens_make, name, camera, |l| l.names_exactly(name))
     }
 
+    /// The profile of `camera`'s built-in lens, for a file that names no lens. `spec` is the lens text the file does
+    /// have, a [`spec_name`] ("8.8-36.8mm f/1.8-2.8") or nothing: with several profiles on the camera's mount (the
+    /// lens alone, the lens with a converter) its focal range picks one, and without it only a sole profile is taken.
+    /// Profiles that fit the focal range equally well are ambiguous, and none is taken, nor is a profile whose mount
+    /// is not exactly the camera's, case included. `None` for a body whose lens can be changed, since any lens of its
+    /// mount could be on it: the database starts the mount name of a camera with a fixed lens with a lower-case letter
+    /// ("canonG7X"), a body's with a capital ("Canon EF").
+    pub fn find_built_in_lens(&self, spec: &str, camera: &Camera) -> Option<&Profile> {
+        if !camera.mount.starts_with(char::is_lowercase) {
+            return None;
+        }
+        self.fixed_lens_match(&tokens(spec), camera, |a, b| a == b).filter(|&(_, unique)| unique).map(|(p, _)| p)
+    }
+
     fn best_lens(&self, lens_make: Option<&str>, lens_model: &str, camera: Option<&Camera>, eligible: impl Fn(&Profile) -> bool) -> Option<&Profile> {
         let exif = tokens(lens_model);
         if exif.is_empty() {
@@ -225,13 +239,19 @@ impl LensDb {
     /// mount, while EXIF reports only a focal / aperture range ("6.0-72.0 mm f/2.7-3.5"). Match by mount, then by
     /// how much of the calibrated focal range lies inside the EXIF focal range.
     fn find_fixed_lens(&self, exif: &[String], cam: &Camera) -> Option<&Profile> {
+        self.fixed_lens_match(exif, cam, str::eq_ignore_ascii_case).map(|(p, _)| p)
+    }
+
+    /// [`find_fixed_lens`](Self::find_fixed_lens)'s profile among those whose mount is the camera's by `same_mount`,
+    /// and whether no other profile scored as high.
+    fn fixed_lens_match(&self, exif: &[String], cam: &Camera, same_mount: impl Fn(&str, &str) -> bool) -> Option<(&Profile, bool)> {
         if cam.mount.is_empty() {
             return None;
         }
         let cands: Vec<&Profile> = self
             .lenses
             .iter()
-            .filter(|l| l.mounts.iter().any(|m| m.eq_ignore_ascii_case(&cam.mount)))
+            .filter(|l| l.mounts.iter().any(|m| same_mount(m, &cam.mount)))
             .filter(|l| !l.models.iter().any(|m| tokens(m).iter().any(|t| t == "mm")))
             .collect();
         // an interchangeable mount has many lenses; a built-in lens has one or a few profiles
@@ -239,13 +259,14 @@ impl LensDb {
             return None;
         }
         let Some((lo, hi)) = exif_focal_range(exif) else {
-            return (cands.len() == 1).then(|| cands[0]);
+            return (cands.len() == 1).then(|| (cands[0], true));
         };
         let (lo, hi) = (lo * 0.9, hi * 1.1);
         if !lo.is_finite() || !hi.is_finite() {
             return None;
         }
         let mut best: Option<(f64, &Profile)> = None;
+        let mut tied = false;
         for p in cands {
             let focals: Vec<f64> =
                 p.distortion.iter().map(|d| d.0).chain(p.tca.iter().map(|t| t.0)).chain(p.vignetting.iter().map(|v| v.focal)).collect();
@@ -253,11 +274,23 @@ impl LensDb {
                 continue;
             }
             let score = focals.iter().filter(|f| (lo..=hi).contains(*f)).count() as f64 / focals.len() as f64;
-            if score > 0.0 && best.is_none_or(|(s, b)| score > s || (score == s && b.crop_factor.is_none() && p.crop_factor.is_some())) {
-                best = Some((score, p));
+            if score <= 0.0 {
+                continue;
             }
+            match best {
+                Some((s, _)) if score < s => continue,
+                // a tie prefers a profile whose calibration crop is known
+                Some((s, b)) if score == s => {
+                    tied = true;
+                    if b.crop_factor.is_some() || p.crop_factor.is_none() {
+                        continue;
+                    }
+                }
+                _ => tied = false,
+            }
+            best = Some((score, p));
         }
-        best.map(|(_, p)| p)
+        best.map(|(_, p)| (p, !tied))
     }
 }
 
