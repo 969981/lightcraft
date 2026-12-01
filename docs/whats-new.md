@@ -1,5 +1,12 @@
 # What's new in LightCraft
 
+## Unreleased
+
+### File names sort by their numbers
+- Sorting by File Name now reads the numbers in a name as numbers, so `IMG_2.jpg` comes before `IMG_10.jpg`
+  instead of after it. Letters still ignore case. The import list, Recently Added and Auto-Stack use the same
+  order (#4881).
+
 ## 2026-10-29
 
 ### Select by a single star rating
