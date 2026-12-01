@@ -1,7 +1,8 @@
 //! The unnamed faces in the People view: every face nobody has named, as cropped pictures, with look-alikes next to each
-//! other (once recognition has looked at them). Click faces to select them (Shift-click selects a range), type a name in
-//! the bar above, press Enter: they are all named at once, in one undo step. A face the named ones recognise carries the
-//! name they suggest; clicking that name accepts it for that face alone.
+//! other (once recognition has looked at them). As in the photo grids, click faces to select them (Shift-click selects a
+//! range) and double-click one to open its photo; type a name in the bar above, press Enter: they are all named at once,
+//! in one undo step. A face the named ones recognise carries the name they suggest; clicking that name accepts it for
+//! that face alone.
 //!
 //! The engine does the looking (`faces.unnamed`) and the naming (`faces.nameFaces`); this draws and selects.
 
@@ -105,9 +106,14 @@ fn name(app: &mut LightcraftApp, faces: &[(u64, usize)], name: &str) {
 }
 
 /// The bar above the faces while some are selected: how many, a box to name them all, and the people already named.
-pub fn naming_bar(app: &mut LightcraftApp, ui: &mut egui::Ui) {
+pub fn naming_bar(app: &mut LightcraftApp, ui: &mut egui::Ui, any: bool) {
+    // the row is there while there are unnamed faces, selected or not, so nothing moves when the first is selected
+    // (and a double click's second click lands on the face its first one did)
     if app.ui.unnamed_selected.is_empty() {
         app.ui.unnamed_name.clear();
+        if any {
+            ui.horizontal(|ui| ui.set_height(super::person::bar_height(ui)));
+        }
         return;
     }
     let t = Tokens::get(ui.ctx());
@@ -128,6 +134,7 @@ pub fn naming_bar(app: &mut LightcraftApp, ui: &mut egui::Ui) {
     let mut submit: Option<String> = None;
     let mut clear = false;
     ui.horizontal(|ui| {
+        ui.set_height(super::person::bar_height(ui));
         ui.add_space(super::people::PAD - 4.0);
         let n = selected.len();
         ui.label(RichText::new(if n == 1 { "1 face selected".to_string() } else { format!("{n} faces selected") }).color(t.text));
@@ -196,9 +203,9 @@ pub fn section_header(app: &mut LightcraftApp, ui: &mut egui::Ui, list: &Unnamed
     } else if list.faces.is_empty() {
         "No unnamed faces. Faces found in your photos appear here until you name them.".to_string()
     } else if list.ordered {
-        "Faces that look alike are next to each other. Click to select, Shift-click for a range, then type a name.".to_string()
+        crate::i18n::tr("Look-alikes sit together. Click to select, then type a name; double-click to see the photo.").to_string()
     } else {
-        "Click faces to select them, Shift-click for a range, then type a name.".to_string()
+        crate::i18n::tr("Click faces to select them, then type a name; double-click to see the photo.").to_string()
     };
     p.text(pos2(at.x, at.y + 24.0), Align2::LEFT_CENTER, sub, t.font(12.0), t.text_dim);
     if !list.ready && list.faces.is_empty() {
@@ -248,13 +255,14 @@ pub fn tile(app: &mut LightcraftApp, ui: &mut egui::Ui, list: &Unnamed, i: usize
     if selected {
         p.rect_filled(r, 3.0, Color32::from_rgba_unmultiplied(70, 130, 255, 55));
         p.rect_stroke(r, 3.0, Stroke::new(2.0, Color32::from_rgb(110, 160, 255)), StrokeKind::Inside);
-        // a check at the top left
-        let c = pos2(r.left() + 13.0, r.top() + 13.0);
-        p.circle_filled(c, 9.0, Color32::from_rgb(70, 130, 255));
-        p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 3.5)], Stroke::new(1.8, Color32::WHITE));
-        p.line_segment([pos2(c.x - 1.0, c.y + 3.5), pos2(c.x + 4.5, c.y - 3.5)], Stroke::new(1.8, Color32::WHITE));
-    } else if hovered {
+        super::person::selection_check(p, r, true);
+    } else if hovered || resp.has_focus() {
         p.rect_stroke(r, 3.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside);
+        // what a click does: the selection's check, dark, and blue while the pointer is on it, as on a person's page
+        super::person::selection_check(p, r, super::person::pointing_at_check(ui, &resp, r));
+    }
+    if resp.has_focus() {
+        crate::widgets::focus_ring(p, r.expand(2.0), &t);
     }
     if let Some(name) = &f.suggestion {
         p.rect_filled(strip, 0.0, Color32::from_black_alpha(165));
@@ -267,15 +275,30 @@ pub fn tile(app: &mut LightcraftApp, ui: &mut egui::Ui, list: &Unnamed, i: usize
         name(app, &[key], who);
         return;
     }
-    // a double click opens the photo, as in the grid; its second click must not undo the first one's selection
-    if resp.double_clicked() {
-        let _ = app.run("library.select", json!({"ids": [f.photo], "active": f.photo}));
-        let _ = app.run("view.detail", json!({}));
+    // a double click (or Return) opens the photo, among the photos of its own folder, as in the grid; its second click
+    // must not undo the first one's selection
+    let returned = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if resp.double_clicked() || returned {
+        // looking at a face doesn't change what is selected: undo what the double click's first click did
+        if !returned
+            && let Some((clicked, selected, anchor)) = app.ui.unnamed_before_click.take()
+            && clicked == key
+        {
+            app.ui.unnamed_selected = selected;
+            app.ui.unnamed_anchor = anchor;
+            app.ui.unnamed_focus = false;
+        }
+        super::person::open_in_its_folder(app, f.photo);
         // Escape comes back to the faces
         app.ui.person_from = Some((None, f.photo));
     } else if resp.clicked() {
         let shift = ui.input(|i| i.modifiers.shift);
+        app.ui.unnamed_before_click = Some((key, app.ui.unnamed_selected.clone(), app.ui.unnamed_anchor));
         click(app, list, i, shift);
+        // Space on the focused face keeps the keyboard there, to go on to the next one; a mouse click goes to the name
+        if ui.input(|i| i.key_pressed(egui::Key::Space)) {
+            app.ui.unnamed_focus = false;
+        }
     }
 }
 
