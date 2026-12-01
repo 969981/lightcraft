@@ -482,6 +482,7 @@ fn dialog_title(app: &LightcraftApp, dlg: &Dialog) -> String {
         Dialog::SlideshowExport { .. } => "Export Slideshow",
         Dialog::Print => "Print",
         Dialog::Merge { opts } => opts.title(),
+        Dialog::MergeHdrBatch { .. } => "HDR for Each Bracket Set",
         Dialog::Settings { .. } => "Settings",
         Dialog::ConfirmDelete { .. } => "Delete Photos",
         Dialog::MovePhotos { .. } => "Move Photos",
@@ -583,7 +584,7 @@ fn fixed_ok_label(app: &LightcraftApp, dlg: &Dialog, informational: bool) -> &'s
         Dialog::ContactSheet { .. } => "Choose PDF…",
         Dialog::SlideshowExport { .. } => "Export…",
         Dialog::Print => "Print to PDF…",
-        Dialog::Merge { .. } => "Merge",
+        Dialog::Merge { .. } | Dialog::MergeHdrBatch { .. } => "Merge",
         Dialog::DenoiseModel { info, .. } if !informational && info["download"].is_string() => "Accept & Download",
         Dialog::DenoiseModel { .. } if !informational => "Install",
         Dialog::FaceModel { info, .. } if !informational && info["download"].is_string() => "Download",
@@ -661,7 +662,8 @@ fn can_confirm(app: &LightcraftApp, dlg: &Dialog, informational: bool) -> bool {
     );
     let bad_rules =
         matches!(dlg, Dialog::SmartRules { id, rules, .. } if !rules.check_for(&app.session.catalog, id.map(lightcraft_catalog::AlbumId)).is_empty());
-    !rename_blocked && (informational || (!waiting && !bad_rules))
+    let no_selected_set = matches!(dlg, Dialog::MergeHdrBatch { sets, .. } if !sets.iter().any(|set| set.included));
+    !rename_blocked && (informational || (!waiting && !bad_rules && !no_selected_set))
 }
 
 /// The row of buttons under a dialog: Cancel and the confirm; `close` and `confirm` are set when one is clicked.
@@ -2189,6 +2191,7 @@ fn dialog_content(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, body_m
         Dialog::ContactSheet { .. } => contact_sheet_body(app, ui, dlg),
         Dialog::Export { .. } => export_body(app, ui, t, dlg),
         Dialog::Merge { opts } => crate::merge::body(app, ui, opts),
+        Dialog::MergeHdrBatch { sets, unmatched, .. } => crate::merge::batch_body(app, ui, sets, *unmatched),
         Dialog::Import { opts } => crate::import::body(app, ui, opts),
         // (Settings is never taller than `body_max`, so the scroll area round it never
         // scrolls: its tab bar stays put and its pages scroll by themselves)
