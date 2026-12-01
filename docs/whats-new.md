@@ -7,6 +7,15 @@
   next to Unrated. Choosing ★★★ only selects the photos in view rated exactly three stars, where before the menu
   could only select three stars and up (#3311).
 
+## Unreleased
+
+### Render to DNG from the Photo menu
+- Photo ▸ Render to DNG renders each selected photo with its edit as a linear DNG next to the original
+  (`<name>-Rendered.dng`), adds it to the library and stacks it on top of the original, so a raw editor that doesn't
+  read our edits can open the finished look. It runs in the background with a row in the activity stack that you can
+  stop; the same edit rendered again isn't added twice. Export's “DNG of: Rendered photo” still writes one anywhere
+  you choose (#4893).
+
 ## 0.22.0 (2026-11-28)
 
 ### Scripted imports say what they skipped

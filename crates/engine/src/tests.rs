@@ -56,6 +56,7 @@ mod print;
 mod process;
 mod recheck;
 mod relocate;
+mod render_dng;
 mod segment;
 mod settings_files;
 mod shelved_folder;
