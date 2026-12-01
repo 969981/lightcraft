@@ -81,6 +81,7 @@ mod lifecycle_037;
 mod lightroom_destination;
 mod lights_out;
 mod looping_albums;
+mod loupe_background;
 mod mask_effects;
 mod masking;
 mod masking_layout;
