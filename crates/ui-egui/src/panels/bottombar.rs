@@ -96,7 +96,10 @@ fn centre(app: &mut LightcraftApp, ui: &mut egui::Ui, full: Rect, from: f32, to:
         return;
     }
     let with_copy = room >= centre_width;
-    let w = if with_copy { centre_width } else { PILL_W };
+    // while settings are copied a clear button sits between the paste button and the gear, only
+    // when there is room for it as well: it never pushes Paste out (it is in the Edit menu too, #4511)
+    let clear_width = if has_clip && with_copy && room >= centre_width + 4.0 + 30.0 { 4.0 + 30.0 } else { 0.0 };
+    let w = if with_copy { centre_width + clear_width } else { PILL_W };
     // where it sits with room to spare (slightly left of centre), kept between the side groups
     let left = (full.center().x - 60.0 - PILL_W / 2.0).clamp(from, to - w);
     let active = app.session.active().and_then(|id| app.session.catalog.photo(id).cloned());
@@ -157,7 +160,18 @@ fn centre(app: &mut LightcraftApp, ui: &mut egui::Ui, full: Rect, from: f32, to:
         let msg = if has_clip { "Settings pasted" } else { "Edit settings copied" };
         app.toast(ui.ctx(), crate::i18n::tr(msg));
     }
-    let gear_r = Rect::from_min_size(pos2(copy_r.right() + 4.0, pill.top()), vec2(30.0, 30.0));
+    if clear_width > 0.0 {
+        let clear_r = Rect::from_min_size(pos2(copy_r.right() + 4.0, pill.top()), vec2(30.0, 30.0));
+        let xresp = ui.interact(clear_r, egui::Id::unique("copy-clear"), Sense::click());
+        crate::widgets::announce(&xresp, crate::i18n::tr("Clear Copied Settings"));
+        register(ui, "icon:clearCopied", clear_r);
+        ui.painter().rect_filled(clear_r, 15.0, if xresp.hovered() { t.hover } else { t.canvas });
+        paint(ui.painter(), clear_r.shrink(8.0), Icon::Close, if xresp.hovered() { t.text } else { t.icon });
+        if xresp.clicked() && app.run("develop.clearCopied", json!({})).is_ok() {
+            app.toast(ui.ctx(), crate::i18n::tr("Copied settings cleared"));
+        }
+    }
+    let gear_r = Rect::from_min_size(pos2(copy_r.right() + clear_width + 4.0, pill.top()), vec2(30.0, 30.0));
     let gresp = ui.interact(gear_r, egui::Id::unique("copy-gear"), Sense::click());
     crate::widgets::announce(&gresp, crate::i18n::tr("Copy Settings…"));
     register(ui, "icon:copyGear", gear_r);
