@@ -82,7 +82,12 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             ]));
             continue;
         }
-        let packet = crate::sidecar::sidecar_packet(&ph, &s.catalog);
+        // face boxes go in by the raw's orientation, read from it for a photo catalogued before it was kept; none go in
+        // when it can't be told
+        let packet = match crate::sidecar::with_writing_orientation(&ph, path) {
+            Some(q) => crate::sidecar::sidecar_packet(&q, &s.catalog),
+            None => crate::sidecar::sidecar_packet_with(&ph, &s.catalog, false),
+        };
         match write_dng_for(s, path, packet) {
             Ok(out) => {
                 let file_name = Path::new(&out).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -258,6 +263,7 @@ fn fill_missing_meta(id: lightcraft_catalog::PhotoId, ph: &lightcraft_catalog::P
     if m.focus.is_none() {
         m.focus = src.focus.clone();
     }
+    turn_with_file(&mut m, info.upright_by);
     let mut ops = Vec::new();
     if m != before {
         ops.push(Op::SetMeta { id, meta: Box::new(m) });
@@ -266,6 +272,31 @@ fn fill_missing_meta(id: lightcraft_catalog::PhotoId, ph: &lightcraft_catalog::P
         ops.push(Op::SetCaptured { id, captured: info.captured.clone() });
     }
     ops
+}
+
+/// Follow a change of the file's own orientation (another app turned it by its Exif tag): face and pet boxes are kept on
+/// the upright photo, so they turn by the difference between the orientation the catalog keeps
+/// (`Meta::file_orientation`) and the one the file has `now`, and the kept one becomes `now`. Boxes whose orientation
+/// was never kept (a photo catalogued before it was) can't be turned, as which way the file turned isn't known: they
+/// and the unknown orientation stay as they are. Returns whether anything changed.
+fn turn_with_file(m: &mut lightcraft_catalog::Meta, now: Option<lightcraft_geom::Orientation>) -> bool {
+    let Some(now) = now else { return false };
+    let Some(was) = m.file_orientation else {
+        // nothing to turn: the orientation can be kept from here on
+        if m.regions.is_empty() {
+            m.file_orientation = Some(now);
+            return true;
+        }
+        return false;
+    };
+    if was == now {
+        return false;
+    }
+    for r in &mut m.regions {
+        r.rect = now.map_norm_rect(was.inverse().map_norm_rect(r.rect));
+    }
+    m.file_orientation = Some(now);
+    true
 }
 
 /// Repair only the shutter data an old import wrote, keeping independently edited metadata.
@@ -340,13 +371,12 @@ pub(crate) fn reload_ops(
         let mut meta = c.meta.clone();
         // Copies share the source file but may have independently edited metadata. Repair only
         // recognizable legacy shutter values, not every missing field on the copy.
-        let shutter_op = repair_legacy_shutter(&mut meta, &info.meta).then(|| Op::SetMeta { id: c.id, meta: Box::new(meta) });
-        let theirs: Vec<Op> = content_op(c.id, c, info.clone())
-            .into_iter()
-            .chain(shutter_op)
-            .chain(lens_ops(c.id, c, info))
-            .chain(as_shot_wb_op(c.id, c, info))
-            .collect();
+        // A copy's face boxes are its own, on the same file, so they turn with it too.
+        let turned = turn_with_file(&mut meta, info.upright_by);
+        let repaired = repair_legacy_shutter(&mut meta, &info.meta);
+        let meta_op = (turned || repaired).then(|| Op::SetMeta { id: c.id, meta: Box::new(meta) });
+        let theirs: Vec<Op> =
+            content_op(c.id, c, info.clone()).into_iter().chain(meta_op).chain(lens_ops(c.id, c, info)).chain(as_shot_wb_op(c.id, c, info)).collect();
         if !theirs.is_empty() {
             ops.extend(theirs);
             changed.push(c.id);
